@@ -17,6 +17,7 @@
     <meta name="twitter:description" content="눈 오는 명동 트리에 소원 하나 걸고 가세요" />
     <meta name="twitter:image" content="https://hv6kyh.github.io/snowman/og.png" />
     <meta name="referrer" content="no-referrer-when-downgrade" />
+    <meta name="snowman-entry-metrics-token" content="phc_LxlxkRPR9GLVWjdOY0cStbiQgEOMXT9TuI1itugRnMv" />
     <style>
       html,body{margin:0;height:100%;background:#1e2838;color:#e8eef7;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
       main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
@@ -31,12 +32,43 @@
     <script>
       // 실제 게임 주소(터널 여러 개)는 다시 켜면 바뀌어서, 바뀔 때마다 target.json 만 고친다.
       var FALLBACK = 'https://attitude-citations-workers-hotels.trycloudflare.com';
+      // Observe the official landing before the address lookup. Never wait for analytics to navigate.
+      var entryParam = '__snow_entry';
+      var entryId;
+      var entryToken = document.querySelector('meta[name="snowman-entry-metrics-token"]').content;
+      var sourceParams = new URLSearchParams(location.search);
+      var officialEntry = location.origin === 'https://hv6kyh.github.io' && window.top === window &&
+        /^\/snowman(?:\/?|\/(?:index|404)\.html)$/.test(location.pathname);
+      function entryStage(stage, detail) {
+        if (!entryId) return;
+        try {
+          var p = {app: 'snowman-town', stage: stage, $process_person_profile: false, $geoip_disable: true};
+          if (stage === 'landing') p.mode = detail;
+          if (stage === 'routed') p.route = detail;
+          void fetch('https://us.i.posthog.com/i/v0/e/', {
+            method: 'POST', mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true,
+            body: JSON.stringify({api_key: entryToken, event: 'snowman_official_entry_v1',
+              distinct_id: entryId, timestamp: new Date().toISOString(), properties: p})
+          }).catch(function () {});
+        } catch (ignored) {}
+      }
+      if (officialEntry && /^phc_[\w-]+$/.test(entryToken) && !sourceParams.has('qa') && !sourceParams.has('rec') && !navigator.webdriver) {
+        try { entryId = crypto.randomUUID(); } catch (ignored) {}
+        entryStage('landing', sourceParams.get('replay') === '1' ? 'replay' : 'play');
+      }
+      var entryRouteRecorded = false;
       function go(t) {
         if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$|^https:\/\/[a-z0-9.-]+$/.test(t)) t = FALLBACK;
         var q = new URLSearchParams(location.search);
         // 어디서 왔는지(스레드, 인스타 등)는 이 안내 페이지에서 끊기니 ref 로 넘겨 준다
         if (!q.has('utm_source') && !q.has('ref') && document.referrer) {
           try { q.set('ref', new URL(document.referrer).hostname); } catch (e) {}
+        }
+        if (officialEntry) q.delete(entryParam);
+        if (entryId && /^https:\/\/[a-z0-9-]{1,63}\.trycloudflare\.com$/.test(t)) {
+          q.set(entryParam, entryId);
+          if (!entryRouteRecorded) entryStage('routed', t.slice('https://'.length));
+          entryRouteRecorded = true;
         }
         var qs = q.toString();
         var u = t + '/' + (qs ? '?' + qs : '') + location.hash;
