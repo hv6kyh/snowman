@@ -68,7 +68,7 @@
           if (!q.has('utm_campaign')) q.set('utm_campaign', 'reel' + rm[1]);
         }
         // 태그 없이 인스타 앱 안에서 들어온 방문은 프로필 링크 방문으로 표시 (공유 링크 ?s= 는 제외)
-        if (!rm && !q.has('utm_source') && !q.has('s') && /Instagram/i.test(navigator.userAgent)) {
+        if (!rm && !q.has('utm_source') && !q.has('s') && !q.has('w') && /Instagram/i.test(navigator.userAgent)) {
           q.set('utm_source', 'instagram'); q.set('utm_medium', 'bio_direct');
         }
         // 어디서 왔는지(스레드, 인스타 등)는 이 안내 페이지에서 끊기니 ref 로 넘겨 준다
