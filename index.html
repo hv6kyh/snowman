@@ -101,7 +101,7 @@
             var timer = setTimeout(function () { if (!done) { done = true; next(); } }, 3000);
             img.onload = function () { if (!done) { done = true; clearTimeout(timer); go(cand); } };
             img.onerror = function () { if (!done) { done = true; clearTimeout(timer); next(); } };
-            img.src = cand + '/og.png?hc=' + Date.now();
+            img.src = cand + '/probe.gif?hc=' + Date.now();
           })();
         })
         .catch(function () { go(FALLBACK); });
