@@ -94,15 +94,27 @@
           if (!list.length) return go(j.url);
           // 안내 전에 실제로 살아 있는지 확인한다: 무작위 순서로 한 곳씩 이미지를 받아 보고, 되는 첫 주소로 보낸다.
           for (var i = list.length - 1; i > 0; i--) { var k = Math.floor(Math.random() * (i + 1)); var tmp = list[i]; list[i] = list[k]; list[k] = tmp; }
-          var idx = 0;
-          (function next() {
-            if (idx >= list.length) return go(list[0]);
-            var cand = list[idx++], img = new Image(), done = false;
-            var timer = setTimeout(function () { if (!done) { done = true; next(); } }, 3000);
-            img.onload = function () { if (!done) { done = true; clearTimeout(timer); go(cand); } };
-            img.onerror = function () { if (!done) { done = true; clearTimeout(timer); next(); } };
-            img.src = cand + '/og.png?hc=' + Date.now();
-          })();
+          // 끊긴 주소가 있어도 막히지 않게: 첫 주소를 확인하고, 1.2초 안에 응답이 없거나 실패하면 다음 주소를 동시에 확인한다.
+          // 먼저 응답한 주소로 보내고, 6초 안에 어디서도 응답이 없으면 마지막으로 첫 주소로 보낸다.
+          var idx = 0, settled = false, pending = 0, hedge;
+          function finish(t) { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); go(t); }
+          var cap = setTimeout(function () { finish(list[0]); }, 6000);
+          function launch() {
+            clearTimeout(hedge);
+            if (settled || idx >= list.length) return;
+            var cand = list[idx++], img = new Image(), over = false;
+            pending++;
+            function end(ok) {
+              if (over) return; over = true; pending--;
+              if (ok) return finish(cand);
+              if (idx < list.length) launch(); else if (!pending) finish(list[0]);
+            }
+            img.onload = function () { end(true); };
+            img.onerror = function () { end(false); };
+            img.src = cand + '/probe.gif?hc=' + Date.now() + '-' + idx;
+            hedge = setTimeout(launch, 1200);
+          }
+          launch();
         })
         .catch(function () { go(FALLBACK); });
     </script>
