@@ -26,7 +26,8 @@
   </head>
   <body>
     <main>
-      <div>눈사람 동네로 가는 중</div>
+      <div id="msg">눈사람 동네로 가는 중</div>
+      <div id="sub" hidden style="font-size:14px;opacity:.75"></div>
       <a id="go" href="#" hidden>안 넘어가면 눌러 주세요</a>
     </main>
     <script>
@@ -86,37 +87,61 @@
         var a = document.getElementById('go'); a.href = u; a.hidden = false;
         location.replace(u);
       }
-      fetch('/snowman/target.json?t=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          // 터널 여러 개 중 하나로 골고루 보낸다 (터널 하나는 동시 접속 200 한계)
-          var list = (j.urls || []).filter(function (u) { return typeof u === 'string'; });
-          if (!list.length) return go(j.url);
-          // 안내 전에 실제로 살아 있는지 확인한다: 무작위 순서로 한 곳씩 이미지를 받아 보고, 되는 첫 주소로 보낸다.
-          for (var i = list.length - 1; i > 0; i--) { var k = Math.floor(Math.random() * (i + 1)); var tmp = list[i]; list[i] = list[k]; list[k] = tmp; }
-          // 끊긴 주소가 있어도 막히지 않게: 첫 주소를 확인하고, 1.2초 안에 응답이 없거나 실패하면 다음 주소를 동시에 확인한다.
-          // 먼저 응답한 주소로 보내고, 6초 안에 어디서도 응답이 없으면 마지막으로 첫 주소로 보낸다.
-          var idx = 0, settled = false, pending = 0, hedge;
-          function finish(t) { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); go(t); }
-          var cap = setTimeout(function () { finish(list[0]); }, 6000);
-          function launch() {
-            clearTimeout(hedge);
-            if (settled || idx >= list.length) return;
-            var cand = list[idx++], img = new Image(), over = false;
-            pending++;
-            function end(ok) {
-              if (over) return; over = true; pending--;
-              if (ok) return finish(cand);
-              if (idx < list.length) launch(); else if (!pending) finish(list[0]);
+      // 살아 있는 임시 주소가 하나도 없으면(터널이 한꺼번에 다시 뜨는 몇 분) 안내 화면을 보이고 5초마다 다시 찾는다. 최대 5분.
+      var waitStart = 0, waitShown = false;
+      var msgEl = document.getElementById('msg'), subEl = document.getElementById('sub');
+      function showWaiting(giveUp) {
+        waitShown = true;
+        if (giveUp) {
+          msgEl.textContent = '아직 연결이 안 잡혔어요';
+          subEl.innerHTML = '잠시 뒤에 <a href="" onclick="location.reload();return false">다시 눌러 주세요</a>';
+        } else {
+          msgEl.textContent = '잠깐 연결을 다시 잡고 있어요';
+          subEl.textContent = '자동으로 다시 시도해요. 이 화면을 그대로 두세요';
+        }
+        subEl.hidden = false;
+      }
+      function noneAlive() {
+        if (!waitStart) waitStart = Date.now();
+        if (Date.now() - waitStart > 300000) return showWaiting(true);
+        showWaiting(false);
+        setTimeout(route, 5000);
+      }
+      function route() {
+        fetch('/snowman/target.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            // 터널 여러 개 중 하나로 골고루 보낸다 (터널 하나는 동시 접속 200 한계)
+            var list = (j.urls || []).filter(function (u) { return typeof u === 'string'; });
+            if (!list.length) return go(j.url);
+            // 안내 전에 실제로 살아 있는지 확인한다: 무작위 순서로 한 곳씩 이미지를 받아 보고, 되는 첫 주소로 보낸다.
+            for (var i = list.length - 1; i > 0; i--) { var k = Math.floor(Math.random() * (i + 1)); var tmp = list[i]; list[i] = list[k]; list[k] = tmp; }
+            // 끊긴 주소가 있어도 막히지 않게: 첫 주소를 확인하고, 1.2초 안에 응답이 없거나 실패하면 다음 주소를 동시에 확인한다.
+            // 먼저 응답한 주소로 보낸다. 6초 안에 어디서도 응답이 없으면 이번 확인은 실패로 치고 안내 화면에서 다시 시도한다.
+            var idx = 0, settled = false, pending = 0, hedge;
+            function finish(t) { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); go(t); }
+            function fail() { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); noneAlive(); }
+            var cap = setTimeout(fail, 6000);
+            function launch() {
+              clearTimeout(hedge);
+              if (settled || idx >= list.length) return;
+              var cand = list[idx++], img = new Image(), over = false;
+              pending++;
+              function end(ok) {
+                if (over) return; over = true; pending--;
+                if (ok) return finish(cand);
+                if (idx < list.length) launch(); else if (!pending) fail();
+              }
+              img.onload = function () { end(true); };
+              img.onerror = function () { end(false); };
+              img.src = cand + '/probe.gif?hc=' + Date.now() + '-' + idx;
+              hedge = setTimeout(launch, 1200);
             }
-            img.onload = function () { end(true); };
-            img.onerror = function () { end(false); };
-            img.src = cand + '/probe.gif?hc=' + Date.now() + '-' + idx;
-            hedge = setTimeout(launch, 1200);
-          }
-          launch();
-        })
-        .catch(function () { go(FALLBACK); });
+            launch();
+          })
+          .catch(function () { if (waitShown) setTimeout(route, 5000); else go(FALLBACK); });
+      }
+      route();
     </script>
   </body>
 </html>
