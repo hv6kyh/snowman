@@ -45,7 +45,13 @@
         try {
           var p = {app: 'snowman-town', stage: stage, $process_person_profile: false, $geoip_disable: true};
           if (stage === 'landing') p.mode = detail;
-          if (stage === 'routed') p.route = detail;
+          if (stage === 'routed') {
+            p.route = detail.route;
+            // 대체 주소 집계: probe_pos 는 무작위로 섞은 순서에서 고른 주소의 자리(1이면 첫 주소), fallback 은 첫 주소가 아닌 곳으로 갔는지
+            p.probe_pos = detail.pos; p.probed = detail.probed; p.probe_ms = detail.ms;
+            p.rounds = detail.rounds; p.fallback = detail.pos > 1 || detail.kind === 'static_fallback'; p.route_kind = detail.kind;
+          }
+          if (stage === 'all_failed') { p.probed = detail.probed; p.rounds = detail.rounds; }
           void fetch('https://us.i.posthog.com/i/v0/e/', {
             method: 'POST', mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true,
             body: JSON.stringify({api_key: entryToken, event: 'snowman_official_entry_v1',
@@ -58,7 +64,7 @@
         entryStage('landing', sourceParams.get('replay') === '1' ? 'replay' : 'play');
       }
       var entryRouteRecorded = false;
-      function go(t) {
+      function go(t, info) {
         if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$|^https:\/\/[a-z0-9.-]+$/.test(t)) t = FALLBACK;
         var q = new URLSearchParams(location.search);
         // 릴스 번호 짧은 주소: /snowman/r/82 -> utm_campaign=reel82 (게시물별 방문 세기)
@@ -79,7 +85,10 @@
         if (officialEntry) q.delete(entryParam);
         if (entryId && /^https:\/\/[a-z0-9-]{1,63}\.trycloudflare\.com$/.test(t)) {
           q.set(entryParam, entryId);
-          if (!entryRouteRecorded) entryStage('routed', t.slice('https://'.length));
+          if (!entryRouteRecorded) {
+            info = info || {};
+            entryStage('routed', {route: t.slice('https://'.length), kind: info.kind || 'probe', pos: info.pos || 0, probed: info.probed || 0, ms: info.ms || 0, rounds: info.rounds || 0});
+          }
           entryRouteRecorded = true;
         }
         var qs = q.toString();
@@ -88,7 +97,7 @@
         location.replace(u);
       }
       // 살아 있는 임시 주소가 하나도 없으면(터널이 한꺼번에 다시 뜨는 몇 분) 안내 화면을 보이고 5초마다 다시 찾는다. 최대 5분.
-      var waitStart = 0, waitShown = false;
+      var waitStart = 0, waitShown = false, rounds = 0, allFailedSent = false;
       var msgEl = document.getElementById('msg'), subEl = document.getElementById('sub');
       function showWaiting(giveUp) {
         waitShown = true;
@@ -101,35 +110,37 @@
         }
         subEl.hidden = false;
       }
-      function noneAlive() {
+      function noneAlive(probed) {
         if (!waitStart) waitStart = Date.now();
+        if (!allFailedSent) { allFailedSent = true; entryStage('all_failed', {probed: probed, rounds: rounds}); }
         if (Date.now() - waitStart > 300000) return showWaiting(true);
         showWaiting(false);
         setTimeout(route, 5000);
       }
       function route() {
+        rounds++;
         fetch('/snowman/target.json?t=' + Date.now(), { cache: 'no-store' })
           .then(function (r) { return r.json(); })
           .then(function (j) {
             // 터널 여러 개 중 하나로 골고루 보낸다 (터널 하나는 동시 접속 200 한계)
             var list = (j.urls || []).filter(function (u) { return typeof u === 'string'; });
-            if (!list.length) return go(j.url);
+            if (!list.length) return go(j.url, {kind: 'single', rounds: rounds});
             // 안내 전에 실제로 살아 있는지 확인한다: 무작위 순서로 한 곳씩 이미지를 받아 보고, 되는 첫 주소로 보낸다.
             for (var i = list.length - 1; i > 0; i--) { var k = Math.floor(Math.random() * (i + 1)); var tmp = list[i]; list[i] = list[k]; list[k] = tmp; }
             // 끊긴 주소가 있어도 막히지 않게: 첫 주소를 확인하고, 1.2초 안에 응답이 없거나 실패하면 다음 주소를 동시에 확인한다.
             // 먼저 응답한 주소로 보낸다. 6초 안에 어디서도 응답이 없으면 이번 확인은 실패로 치고 안내 화면에서 다시 시도한다.
-            var idx = 0, settled = false, pending = 0, hedge;
-            function finish(t) { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); go(t); }
-            function fail() { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); noneAlive(); }
+            var idx = 0, settled = false, pending = 0, hedge, t0 = Date.now();
+            function finish(t, pos) { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); go(t, {kind: 'probe', pos: pos, probed: idx, ms: Date.now() - t0, rounds: rounds}); }
+            function fail() { if (settled) return; settled = true; clearTimeout(hedge); clearTimeout(cap); noneAlive(idx); }
             var cap = setTimeout(fail, 6000);
             function launch() {
               clearTimeout(hedge);
               if (settled || idx >= list.length) return;
-              var cand = list[idx++], img = new Image(), over = false;
+              var cand = list[idx++], pos = idx, img = new Image(), over = false;
               pending++;
               function end(ok) {
                 if (over) return; over = true; pending--;
-                if (ok) return finish(cand);
+                if (ok) return finish(cand, pos);
                 if (idx < list.length) launch(); else if (!pending) fail();
               }
               img.onload = function () { end(true); };
@@ -139,7 +150,7 @@
             }
             launch();
           })
-          .catch(function () { if (waitShown) setTimeout(route, 5000); else go(FALLBACK); });
+          .catch(function () { if (waitShown) setTimeout(route, 5000); else go(FALLBACK, {kind: 'static_fallback', rounds: rounds}); });
       }
       route();
     </script>
