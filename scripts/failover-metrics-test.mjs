@@ -23,7 +23,7 @@ async function run(name, behavior, { real = false, waitMs = 9000 } = {}) {
     const req = route.request();
     const u = new URL(req.url());
     if (u.host === 'us.i.posthog.com' || u.host.endsWith('posthog.com')) {
-      try { const b = JSON.parse(req.postData() || '{}'); if (b.event === 'snowman_official_entry_v1') events.push({ id: b.distinct_id, ...b.properties }); } catch {}
+      try { const b = JSON.parse(req.postData() || '{}'); if (b.event === 'snowman_official_entry_v1' || b.event === 'snowman_official_probe_v1') { const ex = events.find((e) => e.id === b.distinct_id && e.stage === b.properties.stage); if (ex) Object.assign(ex, b.properties); else events.push({ id: b.distinct_id, ...b.properties }); } } catch {}
       return route.fulfill({ status: 200, body: '{}' });
     }
     if (u.host === 'hv6kyh.github.io') {
