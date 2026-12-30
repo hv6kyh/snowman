@@ -103,7 +103,7 @@
           entryRouteRecorded = true;
         }
         var qs = q.toString();
-        var u = t + '/' + (qs ? '?' + qs : '') + location.hash;
+        var u = (t === 'https://64.176.242.188' ? '/snowman/play.html' : t + '/') + (qs ? '?' + qs : '') + location.hash;
         var a = document.getElementById('go'); a.href = u; a.hidden = false;
         location.replace(u);
       }

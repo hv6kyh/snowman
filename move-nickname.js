@@ -86,7 +86,7 @@
       const res = await fetch(`/snowman/target.json?t=${Date.now()}`, { cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3500) });
       if (!res.ok) return;
       const list = await res.json();
-      if (list?.url !== source && !(Array.isArray(list?.urls) && list.urls.includes(source))) return;
+      if (list?.url !== source && !(Array.isArray(list?.urls) && list.urls.includes(source)) && !(Array.isArray(list?.legacyOrigins) && list.legacyOrigins.includes(source))) return;
     } catch {
       return;
     }
